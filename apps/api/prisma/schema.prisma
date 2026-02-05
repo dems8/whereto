@@ -1,0 +1,361 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ============================================
+// ENUMS
+// ============================================
+
+enum UserRole {
+  CUSTOMER
+  PROVIDER
+  ADMIN
+}
+
+enum BookingStatus {
+  PENDING
+  CONFIRMED
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+  NO_SHOW
+}
+
+enum PaymentStatus {
+  PENDING
+  AUTHORIZED
+  CAPTURED
+  FAILED
+  REFUNDED
+  PARTIALLY_REFUNDED
+}
+
+enum ProviderStatus {
+  PENDING_APPROVAL
+  ACTIVE
+  SUSPENDED
+  INACTIVE
+}
+
+enum ServiceCategory {
+  HAIR
+  NAILS
+  SKIN
+  MASSAGE
+  MAKEUP
+  OTHER
+}
+
+enum DayOfWeek {
+  MONDAY
+  TUESDAY
+  WEDNESDAY
+  THURSDAY
+  FRIDAY
+  SATURDAY
+  SUNDAY
+}
+
+// ============================================
+// USER & AUTHENTICATION
+// ============================================
+
+model User {
+  id            String    @id @default(cuid())
+  email         String    @unique
+  passwordHash  String    @map("password_hash")
+  firstName     String    @map("first_name")
+  lastName      String    @map("last_name")
+  phone         String?
+  avatarUrl     String?   @map("avatar_url")
+  role          UserRole  @default(CUSTOMER)
+  emailVerified Boolean   @default(false) @map("email_verified")
+  createdAt     DateTime  @default(now()) @map("created_at")
+  updatedAt     DateTime  @updatedAt @map("updated_at")
+  deletedAt     DateTime? @map("deleted_at")
+
+  // Relations
+  provider       Provider?
+  bookings       Booking[]        @relation("CustomerBookings")
+  reviews        Review[]
+  notifications  Notification[]
+  refreshTokens  RefreshToken[]
+  favorites      Favorite[]
+
+  @@index([email])
+  @@index([role])
+  @@map("users")
+}
+
+model RefreshToken {
+  id        String   @id @default(cuid())
+  token     String   @unique
+  userId    String   @map("user_id")
+  expiresAt DateTime @map("expires_at")
+  createdAt DateTime @default(now()) @map("created_at")
+  revokedAt DateTime? @map("revoked_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([token])
+  @@map("refresh_tokens")
+}
+
+// ============================================
+// PROVIDER & SERVICES
+// ============================================
+
+model Provider {
+  id             String         @id @default(cuid())
+  userId         String         @unique @map("user_id")
+  businessName   String         @map("business_name")
+  description    String?
+  status         ProviderStatus @default(PENDING_APPROVAL)
+  stripeAccountId String?       @map("stripe_account_id")
+  stripeOnboarded Boolean       @default(false) @map("stripe_onboarded")
+  rating         Float          @default(0)
+  reviewCount    Int            @default(0) @map("review_count")
+  createdAt      DateTime       @default(now()) @map("created_at")
+  updatedAt      DateTime       @updatedAt @map("updated_at")
+
+  // Relations
+  user           User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  services       Service[]
+  availability   Availability[]
+  bookings       Booking[]        @relation("ProviderBookings")
+  reviews        Review[]
+  locations      ProviderLocation[]
+  blockedTimes   BlockedTime[]
+  favoritedBy    Favorite[]
+
+  @@index([status])
+  @@index([rating])
+  @@map("providers")
+}
+
+model ProviderLocation {
+  id          String   @id @default(cuid())
+  providerId  String   @map("provider_id")
+  name        String
+  address     String
+  city        String
+  state       String
+  zipCode     String   @map("zip_code")
+  country     String   @default("US")
+  latitude    Float?
+  longitude   Float?
+  isPrimary   Boolean  @default(false) @map("is_primary")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  provider Provider  @relation(fields: [providerId], references: [id], onDelete: Cascade)
+  bookings Booking[]
+
+  @@index([providerId])
+  @@index([city, state])
+  @@map("provider_locations")
+}
+
+model Service {
+  id           String          @id @default(cuid())
+  providerId   String          @map("provider_id")
+  name         String
+  description  String?
+  category     ServiceCategory
+  duration     Int             // Duration in minutes
+  price        Decimal         @db.Decimal(10, 2)
+  currency     String          @default("USD")
+  isActive     Boolean         @default(true) @map("is_active")
+  createdAt    DateTime        @default(now()) @map("created_at")
+  updatedAt    DateTime        @updatedAt @map("updated_at")
+
+  provider Provider  @relation(fields: [providerId], references: [id], onDelete: Cascade)
+  bookings Booking[]
+
+  @@index([providerId])
+  @@index([category])
+  @@index([isActive])
+  @@map("services")
+}
+
+// ============================================
+// AVAILABILITY & SCHEDULING
+// ============================================
+
+model Availability {
+  id         String    @id @default(cuid())
+  providerId String    @map("provider_id")
+  dayOfWeek  DayOfWeek @map("day_of_week")
+  startTime  String    @map("start_time") // HH:mm format
+  endTime    String    @map("end_time")   // HH:mm format
+  isActive   Boolean   @default(true) @map("is_active")
+  createdAt  DateTime  @default(now()) @map("created_at")
+  updatedAt  DateTime  @updatedAt @map("updated_at")
+
+  provider Provider @relation(fields: [providerId], references: [id], onDelete: Cascade)
+
+  @@unique([providerId, dayOfWeek, startTime])
+  @@index([providerId, dayOfWeek])
+  @@map("availability")
+}
+
+model BlockedTime {
+  id         String   @id @default(cuid())
+  providerId String   @map("provider_id")
+  startTime  DateTime @map("start_time")
+  endTime    DateTime @map("end_time")
+  reason     String?
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  provider Provider @relation(fields: [providerId], references: [id], onDelete: Cascade)
+
+  @@index([providerId, startTime, endTime])
+  @@map("blocked_times")
+}
+
+// ============================================
+// BOOKINGS
+// ============================================
+
+model Booking {
+  id          String        @id @default(cuid())
+  customerId  String        @map("customer_id")
+  providerId  String        @map("provider_id")
+  serviceId   String        @map("service_id")
+  locationId  String?       @map("location_id")
+  startTime   DateTime      @map("start_time")
+  endTime     DateTime      @map("end_time")
+  status      BookingStatus @default(PENDING)
+  totalAmount Decimal       @db.Decimal(10, 2) @map("total_amount")
+  currency    String        @default("USD")
+  notes       String?
+  cancelledAt DateTime?     @map("cancelled_at")
+  cancelReason String?      @map("cancel_reason")
+  createdAt   DateTime      @default(now()) @map("created_at")
+  updatedAt   DateTime      @updatedAt @map("updated_at")
+
+  // Relations
+  customer   User              @relation("CustomerBookings", fields: [customerId], references: [id])
+  provider   Provider          @relation("ProviderBookings", fields: [providerId], references: [id])
+  service    Service           @relation(fields: [serviceId], references: [id])
+  location   ProviderLocation? @relation(fields: [locationId], references: [id])
+  payment    Payment?
+  review     Review?
+  reminders  BookingReminder[]
+
+  @@index([customerId])
+  @@index([providerId])
+  @@index([status])
+  @@index([startTime])
+  @@map("bookings")
+}
+
+model BookingReminder {
+  id        String   @id @default(cuid())
+  bookingId String   @map("booking_id")
+  type      String   // "24h", "2h", "review"
+  sentAt    DateTime @map("sent_at")
+  channel   String   // "email", "sms", "push"
+
+  booking Booking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+
+  @@index([bookingId])
+  @@map("booking_reminders")
+}
+
+// ============================================
+// PAYMENTS
+// ============================================
+
+model Payment {
+  id                  String        @id @default(cuid())
+  bookingId           String        @unique @map("booking_id")
+  stripePaymentIntentId String?     @unique @map("stripe_payment_intent_id")
+  amount              Decimal       @db.Decimal(10, 2)
+  platformFee         Decimal       @db.Decimal(10, 2) @map("platform_fee")
+  providerAmount      Decimal       @db.Decimal(10, 2) @map("provider_amount")
+  currency            String        @default("USD")
+  status              PaymentStatus @default(PENDING)
+  refundedAmount      Decimal?      @db.Decimal(10, 2) @map("refunded_amount")
+  metadata            Json?
+  createdAt           DateTime      @default(now()) @map("created_at")
+  updatedAt           DateTime      @updatedAt @map("updated_at")
+
+  booking Booking @relation(fields: [bookingId], references: [id])
+
+  @@index([status])
+  @@map("payments")
+}
+
+// ============================================
+// REVIEWS
+// ============================================
+
+model Review {
+  id         String   @id @default(cuid())
+  bookingId  String   @unique @map("booking_id")
+  customerId String   @map("customer_id")
+  providerId String   @map("provider_id")
+  rating     Int      // 1-5
+  comment    String?
+  response   String?  // Provider's response
+  respondedAt DateTime? @map("responded_at")
+  isPublic   Boolean  @default(true) @map("is_public")
+  createdAt  DateTime @default(now()) @map("created_at")
+  updatedAt  DateTime @updatedAt @map("updated_at")
+
+  booking  Booking  @relation(fields: [bookingId], references: [id])
+  customer User     @relation(fields: [customerId], references: [id])
+  provider Provider @relation(fields: [providerId], references: [id])
+
+  @@index([providerId])
+  @@index([customerId])
+  @@index([rating])
+  @@map("reviews")
+}
+
+// ============================================
+// NOTIFICATIONS
+// ============================================
+
+model Notification {
+  id        String   @id @default(cuid())
+  userId    String   @map("user_id")
+  type      String
+  title     String
+  body      String
+  data      Json?
+  readAt    DateTime? @map("read_at")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, readAt])
+  @@map("notifications")
+}
+
+// ============================================
+// FAVORITES
+// ============================================
+
+model Favorite {
+  id         String   @id @default(cuid())
+  userId     String   @map("user_id")
+  providerId String   @map("provider_id")
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  provider Provider @relation(fields: [providerId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, providerId])
+  @@map("favorites")
+}

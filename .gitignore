@@ -1,0 +1,40 @@
+# Dependencies
+node_modules
+.pnp
+.pnp.js
+
+# Testing
+coverage
+*.log
+
+# Production
+dist
+build
+.next
+.turbo
+
+# Environment files
+.env
+.env*.local
+!.env.example
+
+# IDEs
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+.idea
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Prisma
+**/prisma/migrations/*
+!**/prisma/migrations/.gitkeep
+
+# Misc
+*.tsbuildinfo
+.cache
